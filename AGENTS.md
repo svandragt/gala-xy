@@ -94,7 +94,8 @@ at the bottom of `src/Main.vala` (`Gala.PluginFunction.ADDITION`, `IMMEDIATE` lo
   again whenever a real focus change drops that order.
 - **`SwitcherPanel.vala`** — the transient OSD `WindowSwitcher` shows on each switch: a
   centred vertical list of the frozen MRU order's window titles with the newly-focused
-  one highlighted in the Granite accent color, so the rows between the highlight and a
+  one highlighted in the Granite accent color (read once the portal is up, as `FocusRing`
+  does), so the rows between the highlight and a
   given window are the number of presses away it is. Drawn entirely in one Cairo pass on
   a `Gala.CanvasActor` with PangoCairo (same reason as `FocusRing`: it's the drawing path
   already proven against the Mutter 46 vapi), sized from the widest measured title. Owns
@@ -116,7 +117,10 @@ at the bottom of `src/Main.vala` (`Gala.PluginFunction.ADDITION`, `IMMEDIATE` lo
   full-width/full-height on its monitor. `is_chrome_window()` reads the
   `excluded-title-keywords`/`excluded-app-ids` gschema keys so panels/docks don't get a ring
   (Sidewing is matched by GTK application ID rather than title, since only its main bar's
-  title actually contains "sidewing").
+  title actually contains "sidewing"). The accent color is read only after
+  xdg-desktop-portal owns its bus name, watched with `GLib.Bus.watch_name ()`: Granite
+  reads it with a blocking D-Bus call, and the portal starts only after Gala has started,
+  so reading it during `initialize()` stalled every login for the 25 s D-Bus timeout.
 
 Recurring Vala/vapi gotcha: several Mutter signal vapis declare `Meta.Window` parameters
 non-nullable when Mutter actually passes null (e.g. focus cleared) — always use a named
