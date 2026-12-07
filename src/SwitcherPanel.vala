@@ -21,7 +21,7 @@ namespace Gala.Plugins.Xy {
         private const int ROW_RADIUS = 4;
 
         // Same fallback accent as FocusRing's, replaced with the real one from
-        // Granite.Settings as soon as SwitcherPanel constructs this.
+        // Granite.Settings once xdg-desktop-portal is up.
         private Clutter.Color accent = { 0x64, 0xba, 0xff, 0xff };
         private string[] titles = {};
         private int highlighted = -1;
@@ -108,6 +108,7 @@ namespace Gala.Plugins.Xy {
         private Gala.WindowManager wm;
         private GLib.Settings settings;
         private SwitcherPanelContent panel;
+        private uint portal_watch_id = 0;
         private ulong accent_color_id = 0;
         private uint hidden_id = 0;
 
@@ -120,11 +121,22 @@ namespace Gala.Plugins.Xy {
             panel.opacity = 0;
             wm.ui_group.add_child (panel);
 
-            var granite_settings = Granite.Settings.get_default ();
-            panel.set_accent (granite_settings.accent_color);
-            accent_color_id = granite_settings.notify["accent-color"].connect (() => {
-                panel.set_accent (granite_settings.accent_color);
-            });
+            // Deferred until the portal is up, for the same reason as in
+            // FocusRing's constructor.
+            portal_watch_id = GLib.Bus.watch_name (
+                GLib.BusType.SESSION, FocusRing.PORTAL_NAME, GLib.BusNameWatcherFlags.AUTO_START,
+                () => {
+                    if (accent_color_id != 0) {
+                        return;
+                    }
+
+                    var granite_settings = Granite.Settings.get_default ();
+                    panel.set_accent (granite_settings.accent_color);
+                    accent_color_id = granite_settings.notify["accent-color"].connect (() => {
+                        panel.set_accent (granite_settings.accent_color);
+                    });
+                }
+            );
         }
 
         public void show_for (Gee.List<unowned Meta.Window> windows, int highlighted, int monitor) {
@@ -225,6 +237,11 @@ namespace Gala.Plugins.Xy {
             if (hidden_id != 0) {
                 GLib.Source.remove (hidden_id);
                 hidden_id = 0;
+            }
+
+            if (portal_watch_id != 0) {
+                GLib.Bus.unwatch_name (portal_watch_id);
+                portal_watch_id = 0;
             }
 
             if (accent_color_id != 0) {

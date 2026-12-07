@@ -16,9 +16,9 @@ namespace Gala.Plugins.Xy {
         // approximation matching the common Granite/GTK default, not a
         // per-window-accurate value.
         private const int RADIUS = 6;
-        // Fallback used only until FocusRing has a chance to apply the real
-        // accent color from Granite.Settings (or if Granite ever reports
-        // none). Kept as the pre-existing blue so there's never a moment
+        // Fallback used until xdg-desktop-portal is up and FocusRing applies
+        // the real accent color from Granite.Settings, and for the whole
+        // session if the portal never starts. Kept as the pre-existing blue so there's never a moment
         // with no color set at all.
         private Clutter.Color color = { 0x64, 0xba, 0xff, 0xff };
 
@@ -83,6 +83,9 @@ namespace Gala.Plugins.Xy {
         private Gala.WindowManager wm;
         private FocusRingContent ring;
 
+        internal const string PORTAL_NAME = "org.freedesktop.portal.Desktop";
+
+        private uint portal_watch_id = 0;
         private ulong accent_color_id = 0;
         private ulong do_focus_window_id = 0;
         private ulong restacked_id = 0;
@@ -111,11 +114,28 @@ namespace Gala.Plugins.Xy {
             // AccountsService under the hood), so a notify handler is all
             // that's needed to pick up a change the moment the user makes it
             // — no polling or gsettings-key wiring of our own.
-            var granite_settings = Granite.Settings.get_default ();
-            ring.set_color (granite_settings.accent_color);
-            accent_color_id = granite_settings.notify["accent-color"].connect (() => {
-                ring.set_color (granite_settings.accent_color);
-            });
+            //
+            // Granite.Settings.get_default () makes a blocking D-Bus call to
+            // xdg-desktop-portal, and the portal starts only after Gala has
+            // finished starting, so calling it here stalled every login for
+            // the 25 s D-Bus timeout. Watching the portal's name instead asks
+            // the bus to start it asynchronously and reads the color once it
+            // is up; the ring keeps its fallback color until then.
+            portal_watch_id = GLib.Bus.watch_name (
+                GLib.BusType.SESSION, PORTAL_NAME, GLib.BusNameWatcherFlags.AUTO_START,
+                () => {
+                    // The name reappears whenever the portal restarts.
+                    if (accent_color_id != 0) {
+                        return;
+                    }
+
+                    var granite_settings = Granite.Settings.get_default ();
+                    ring.set_color (granite_settings.accent_color);
+                    accent_color_id = granite_settings.notify["accent-color"].connect (() => {
+                        ring.set_color (granite_settings.accent_color);
+                    });
+                }
+            );
 
             var display = wm.get_display ();
             do_focus_window_id = display.do_focus_window.connect (on_focus_window);
@@ -262,6 +282,11 @@ namespace Gala.Plugins.Xy {
             if (restacked_id != 0) {
                 wm.get_display ().disconnect (restacked_id);
                 restacked_id = 0;
+            }
+
+            if (portal_watch_id != 0) {
+                GLib.Bus.unwatch_name (portal_watch_id);
+                portal_watch_id = 0;
             }
 
             if (accent_color_id != 0) {
